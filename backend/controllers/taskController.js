@@ -212,6 +212,38 @@ export const linkTaskToSchedule = async (req, res) => {
   }
 };
 
+// Admin views all assigned tasks
+export const getAllTasks = async (req, res) => {
+  try {
+    const tasks = await Task.find()
+      .populate({
+        path: 'complaint',
+        select: 'complaintId category description photo location priority status createdAt citizen',
+        populate: {
+          path: 'citizen',
+          select: 'fullName email phone',
+        },
+      })
+      .populate('assignedTo', 'fullName email phone staffId ward designation department isActive')
+      .populate('assignedBy', 'fullName email')
+      .populate('schedule', 'title locality ward city collectionDate startTime endTime status')
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: tasks.length,
+      tasks,
+    });
+  } catch (error) {
+    console.error('Get All Tasks Error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to fetch assigned tasks.',
+    });
+  }
+};
+
 // Staff views their assigned tasks
 export const getMyTasks = async (req, res) => {
   try {

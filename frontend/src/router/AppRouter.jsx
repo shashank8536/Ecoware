@@ -18,6 +18,14 @@ import TaskHistoryPage from '../pages/staff/TaskHistoryPage'
 import StaffSchedulePage from '../pages/staff/StaffSchedulePage'
 import NotificationsPage from '../pages/staff/NotificationsPage'
 import StaffProfilePage from '../pages/staff/StaffProfilePage'
+import ProtectedRoute from '../components/auth/ProtectedRoute'
+import AdminLayout from '../layouts/AdminLayout'
+import AdminDashboard from '../pages/admin/AdminDashboard'
+import StaffManagement from '../pages/admin/StaffManagement'
+import ComplaintManagement from '../pages/admin/ComplaintManagement'
+import TaskAssignment from '../pages/admin/TaskAssignment'
+import ScheduleManagement from '../pages/admin/ScheduleManagement'
+import AdminProfile from '../pages/admin/AdminProfile'
 
 function AppRouter() {
   return (
@@ -45,6 +53,22 @@ function AppRouter() {
         <Route path="schedule" element={<StaffSchedulePage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="profile" element={<StaffProfilePage />} />
+      </Route>
+
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute allowedRoles={['ADMIN', 'SUPERVISOR']}>
+            <AdminLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<AdminDashboard />} />
+        <Route path="staff" element={<StaffManagement />} />
+        <Route path="complaints" element={<ComplaintManagement />} />
+        <Route path="tasks" element={<TaskAssignment />} />
+        <Route path="schedules" element={<ScheduleManagement />} />
+        <Route path="profile" element={<AdminProfile />} />
       </Route>
     </Routes>
   )

@@ -268,6 +268,39 @@ export const registerStaff = async (req, res) => {
       supervisor,
     } = req.body
 
+    if (!fullName || fullName.trim().length < 2) {
+      return res.status(400).json({
+        success: false,
+        message: 'Staff full name is required and must be at least 2 characters.',
+      })
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/
+    if (!email || !emailRegex.test(email.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid email address is required.',
+      })
+    }
+
+    if (!phone || phone.trim().length < 10) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number must be at least 10 digits.',
+      })
+    }
+
+    if (
+      password &&
+      (password.length < 8 || !/[a-zA-Z]/.test(password) || !/\d/.test(password))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Password must be at least 8 characters long and contain both letters and numbers.',
+      })
+    }
+
     const existingUser = await User.findOne({ email: email.toLowerCase().trim() })
     if (existingUser) {
       return res.status(400).json({
@@ -304,3 +337,5 @@ export const registerStaff = async (req, res) => {
     })
   }
 }
+
+

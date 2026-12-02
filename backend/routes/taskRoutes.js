@@ -4,12 +4,16 @@ import { protect, authorize } from '../middleware/authMiddleware.js';
 
 import {
   assignTask,
+  getAllTasks,
   getMyTasks,
   updateTaskProgress,
   linkTaskToSchedule,
 } from '../controllers/taskController.js';
 
 const router = express.Router();
+
+// Admin views all tasks
+router.get('/', protect, authorize('ADMIN'), getAllTasks);
 
 // Admin assigns a complaint to staff
 router.post('/assign', protect, authorize('ADMIN'), assignTask);

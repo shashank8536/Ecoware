@@ -1,3 +1,4 @@
+
 import express from 'express'
 import dotenv from 'dotenv'
 import cors from 'cors'
@@ -6,6 +7,10 @@ import morgan from 'morgan'
 import rateLimit from 'express-rate-limit'
 import connectDB from './config/db.js'
 import authRoutes from './routes/authRoutes.js'
+import complaintRoutes from './routes/complaintRoutes.js'
+import scheduleRoutes from './routes/scheduleRoutes.js'
+import taskRoutes from './routes/taskRoutes.js'
+import adminRoutes from './routes/adminRoutes.js'
 
 dotenv.config()
 
@@ -27,7 +32,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true)
       } else {
-        callback(null, true)
+        callback(new Error('Not allowed by CORS'))
       }
     },
     credentials: true,
@@ -53,22 +58,26 @@ const authLimiter = rateLimit({
 })
 
 app.use('/api/auth', authLimiter, authRoutes)
+app.use('/api/complaints', complaintRoutes)
+app.use('/api/schedules', scheduleRoutes)
+app.use('/api/tasks', taskRoutes)
+app.use('/api/admin', adminRoutes)
 
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     status: 'online',
-    system: 'EcoWare Security & Identity Service',
-    author: 'Member 3',
+    system: 'EcoWare API',
     timestamp: new Date().toISOString(),
   })
 })
 
 app.get('/', (req, res) => {
   res.status(200).json({
-    message: 'EcoWare API - Security and Identity Foundation running.',
+    message: 'EcoWare API running.',
     version: '1.0.0',
     endpoints: {
       auth: '/api/auth',
+      complaints: '/api/complaints',
       health: '/api/health',
     },
   })
@@ -93,7 +102,7 @@ const PORT = process.env.PORT || 5000
 
 const server = app.listen(PORT, () => {
   console.log(
-    `[EcoWare Security Server]: Running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`
+    `[EcoWare Server]: Running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`
   )
 })
 
