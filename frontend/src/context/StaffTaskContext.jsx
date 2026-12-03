@@ -1,113 +1,160 @@
-import { useEffect, useMemo, useState } from 'react'
-import { StaffTaskContext } from './StaffTaskContextInstance'
-import { staffTasks as initialTasks } from '../data/staffTasks'
 
-const STORAGE_KEY = 'ecoware_staff_tasks_v2'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { StaffTaskContext } from './StaffTaskContextInstance'
+import { taskAPI } from '../services/api'
+
+// Convert backend statuses into the statuses already used by the Staff UI.
+const mapStatus = (status) => {
+  if (status === 'Assigned') return 'Pending'
+  return status || 'Pending'
+}
+
+// Convert a backend task into the format expected by existing UI components.
+const mapTask = (task) => {
+  const complaint = task.complaint || {}
+  const schedule = task.schedule || {}
+  const location = complaint.location || {}
+
+  const address = [
+    location.address,
+    location.locality,
+    location.ward,
+    location.city,
+  ].filter(Boolean).join(', ')
+
+  const scheduledTime = schedule.startTime && schedule.endTime
+    ? `${schedule.startTime} - ${schedule.endTime}`
+    : schedule.startTime || 'Not scheduled'
+
+  return {
+    // Keep the MongoDB task ID separately for API updates.
+    backendId: task._id,
+    id: complaint.complaintId || task._id,
+    name: complaint.category || 'Waste Collection',
+    description: complaint.description || '',
+    location: address || 'Location not available',
+    priority: complaint.priority || 'Medium',
+    status: mapStatus(task.status),
+    wasteType: complaint.category || 'General Waste',
+    scheduledTime,
+    duration: schedule.startTime && schedule.endTime
+      ? `${schedule.startTime} - ${schedule.endTime}`
+      : 'Not specified',
+    scheduledDate: schedule.collectionDate || null,
+    remarks: task.staffNotes || '',
+    proofPhoto: task.completionPhoto || null,
+    proofPhotoName: null,
+    completedAt: task.completedAt
+      ? new Date(task.completedAt).toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : null,
+    updatedAt: task.updatedAt || null,
+    scheduleId: schedule._id || null,
+    complaintId: complaint._id || null,
+  }
+}
 
 export function StaffTaskProvider({ children }) {
-  const [tasks, setTasks] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((task) => {
-            if (!task.scheduledDate) {
-              const matching = initialTasks.find((it) => it.id === task.id)
-              return { ...task, scheduledDate: matching?.scheduledDate }
-            }
-            return task
-          })
-        }
-      }
-    } catch {
-      // Storage access fallback
-    }
-    return initialTasks
-  })
+  const [tasks, setTasks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  // Synchronize state changes to localStorage
+  const refreshTasks = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await taskAPI.getMyTasks()
+      const backendTasks = Array.isArray(response.tasks)
+        ? response.tasks
+        : []
+
+      setTasks(backendTasks.map(mapTask))
+    } catch (err) {
+      console.error('Failed to fetch staff tasks:', err)
+      setError(err.message || 'Unable to load assigned tasks.')
+      setTasks([])
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks))
-    } catch {
-      // Storage quota or restriction fallback
-    }
-  }, [tasks])
+    refreshTasks()
+  }, [refreshTasks])
 
-  // Calculated statistics
+  const updateTaskStatus = async (taskId, targetStatus, payload = {}) => {
+    const task = tasks.find((item) => item.id === taskId)
+
+    if (!task) {
+      return { success: false, error: 'Task not found.' }
+    }
+
+    if (!task.backendId) {
+      return { success: false, error: 'Task ID is missing.' }
+    }
+
+    if (task.status === 'Pending' && targetStatus !== 'In Progress') {
+      return {
+        success: false,
+        error: 'Start the task before completing it.',
+      }
+    }
+
+    if (task.status === 'In Progress' && targetStatus !== 'Completed') {
+      return {
+        success: false,
+        error: 'This task can only be marked Completed.',
+      }
+    }
+
+    if (task.status === 'Completed') {
+      return {
+        success: false,
+        error: 'This task is already completed.',
+      }
+    }
+
+    try {
+      await taskAPI.updateProgress(task.backendId, {
+        status: targetStatus,
+        staffNotes: payload.remarks || '',
+        completionPhoto: payload.proofPhoto || undefined,
+      })
+
+      await refreshTasks()
+
+      return { success: true, error: '' }
+    } catch (err) {
+      console.error('Failed to update task:', err)
+
+      return {
+        success: false,
+        error: err.message || 'Unable to update task status.',
+      }
+    }
+  }
+
   const stats = useMemo(() => {
     return tasks.reduce(
       (summary, task) => {
         summary.assigned += 1
+
         if (task.status === 'Pending') summary.pending += 1
         if (task.status === 'In Progress') summary.inProgress += 1
         if (task.status === 'Completed') summary.completed += 1
+
         return summary
       },
       { assigned: 0, pending: 0, inProgress: 0, completed: 0 },
     )
   }, [tasks])
 
-  const completionPercent = stats.assigned === 0 ? 0 : Math.round((stats.completed / stats.assigned) * 100)
-
-  // Status transition function with strict validation
-  const updateTaskStatus = (taskId, targetStatus, payload = {}) => {
-    let success = false
-    let errorMessage = ''
-
-    setTasks((currentTasks) => {
-      const task = currentTasks.find((t) => t.id === taskId)
-      if (!task) {
-        errorMessage = `Task ${taskId} not found.`
-        return currentTasks
-      }
-
-      // Validate transitions
-      if (task.status === 'Pending' && targetStatus !== 'In Progress') {
-        errorMessage = 'Pending tasks must be transitioned to "In Progress" before completion.'
-        return currentTasks
-      }
-
-      if (task.status === 'In Progress' && targetStatus !== 'Completed') {
-        errorMessage = 'In Progress tasks can only be transitioned to "Completed".'
-        return currentTasks
-      }
-
-      if (task.status === 'Completed') {
-        errorMessage = `Task ${taskId} is already Completed.`
-        return currentTasks
-      }
-
-      success = true
-      return currentTasks.map((t) => {
-        if (t.id !== taskId) return t
-        return {
-          ...t,
-          status: targetStatus,
-          remarks: payload.remarks || t.remarks || '',
-          proofPhoto: payload.proofPhoto !== undefined ? payload.proofPhoto : t.proofPhoto || null,
-          proofPhotoName: payload.proofPhotoName || t.proofPhotoName || null,
-          completedAt:
-            payload.completedAt ||
-            (targetStatus === 'Completed'
-              ? new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-              : t.completedAt),
-          updatedAt: new Date().toISOString(),
-        }
-      })
-    })
-
-    return { success, error: errorMessage }
-  }
-
-  // Reset to default dataset
-  const resetTasks = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY)
-    } catch {}
-    setTasks(initialTasks)
-  }
+  const completionPercent = stats.assigned === 0
+    ? 0
+    : Math.round((stats.completed / stats.assigned) * 100)
 
   return (
     <StaffTaskContext.Provider
@@ -115,8 +162,10 @@ export function StaffTaskProvider({ children }) {
         tasks,
         stats,
         completionPercent,
+        loading,
+        error,
         updateTaskStatus,
-        resetTasks,
+        refreshTasks,
       }}
     >
       {children}

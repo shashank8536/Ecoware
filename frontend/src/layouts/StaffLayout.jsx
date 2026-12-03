@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { StaffTaskProvider } from '../context/StaffTaskContext'
 import { StaffNotificationProvider } from '../context/StaffNotificationContext'
 import { useStaffNotifications } from '../context/useStaffNotifications'
+import { useAuth } from '../context/AuthContext'
 
 const sidebarItems = [
   { label: 'Dashboard', to: '/staff', end: true, icon: LayoutDashboard },
@@ -18,6 +19,7 @@ function StaffLayoutInner() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const navigate = useNavigate()
   const { unreadCount } = useStaffNotifications()
+  const { logout } = useAuth()
 
   useEffect(() => {
     if (!isSidebarOpen) return undefined
@@ -30,6 +32,7 @@ function StaffLayoutInner() {
 
   const handleLogout = () => {
     setIsSidebarOpen(false)
+    logout()
     navigate('/')
   }
 

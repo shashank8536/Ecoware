@@ -1,3 +1,4 @@
+import { useAuth } from '../../context/AuthContext'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -18,7 +19,7 @@ import TaskDetailsModal from '../../components/staff/TaskDetailsModal'
 import { TaskPriorityBadge, TaskStatusBadge } from '../../components/staff/TaskBadges'
 import { useStaffTasks } from '../../context/useStaffTasks'
 import { useStaffNotifications } from '../../context/useStaffNotifications'
-import { staffProfile } from '../../data/staffTasks'
+
 
 const STATUS_OPTIONS = ['All Statuses', 'Pending', 'In Progress', 'Completed']
 const PRIORITY_OPTIONS = ['All Priorities', 'High', 'Medium', 'Low']
@@ -37,7 +38,11 @@ function StaffDashboard() {
   const [statusFilter, setStatusFilter] = useState('All Statuses')
   const [priorityFilter, setPriorityFilter] = useState('All Priorities')
   const [selectedTaskId, setSelectedTaskId] = useState(null)
+  const { user, loading: authLoading } = useAuth()
 
+  const staffName = user?.fullName || 'Staff Member'
+  const staffId = user?.staffId || 'Not assigned'
+  const staffWard = user?.ward || 'Not assigned'
   const filteredTasks = useMemo(() => {
     const query = search.trim().toLowerCase()
     return tasks.filter((task) => {
@@ -51,6 +56,15 @@ function StaffDashboard() {
       return matchesSearch && matchesStatus && matchesPriority
     })
   }, [tasks, search, statusFilter, priorityFilter])
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-80 flex-col items-center justify-center gap-3 p-8">
+        <LoaderCircle className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-gray-500">Loading staff dashboard...</p>
+      </div>
+    )
+  }
 
   const isFiltering = search.trim() !== '' || statusFilter !== 'All Statuses' || priorityFilter !== 'All Priorities'
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null
@@ -97,7 +111,7 @@ function StaffDashboard() {
           <div>
             <p className="text-sm font-semibold text-primary">Staff Portal</p>
             <h1 className="mt-1 text-2xl font-bold text-primary-ink sm:text-3xl">
-              Welcome back, {staffProfile.name}
+              Welcome back, {staffName}
             </h1>
             <p className="mt-2 text-sm text-gray-600 sm:text-base">Here&apos;s your collection activity for today.</p>
           </div>
@@ -107,14 +121,14 @@ function StaffDashboard() {
                 <IdCard className="h-3.5 w-3.5" aria-hidden="true" />
                 Staff ID
               </dt>
-              <dd className="mt-1 text-sm font-semibold text-primary-ink">{staffProfile.staffId}</dd>
+              <dd className="mt-1 text-sm font-semibold text-primary-ink">{staffId}</dd>
             </div>
             <div className="rounded-xl bg-primary-light px-3 py-2.5">
               <dt className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary-dark uppercase">
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                 Assigned Ward
               </dt>
-              <dd className="mt-1 text-sm font-semibold text-primary-ink">{staffProfile.ward}</dd>
+              <dd className="mt-1 text-sm font-semibold text-primary-ink">{staffWard}</dd>
             </div>
             <div className="rounded-xl bg-primary-light px-3 py-2.5">
               <dt className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary-dark uppercase">
@@ -139,7 +153,7 @@ function StaffDashboard() {
             <div>
               <h2 className="text-lg font-bold text-primary-ink">Today&apos;s Assigned Tasks</h2>
               <p className="mt-1 text-sm text-gray-500">
-                Showing {filteredTasks.length} of {stats.assigned} tasks for {staffProfile.ward}.
+                Showing {filteredTasks.length} of {stats.assigned} tasks for {staffWard}.
               </p>
             </div>
             {isFiltering && (

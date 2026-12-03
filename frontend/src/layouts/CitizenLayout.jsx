@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 
 const sidebarItems = [
   { label: 'Overview', to: '/citizen', end: true, icon: '🏠' },
@@ -13,10 +14,11 @@ const sidebarItems = [
 function CitizenLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const navigate = useNavigate()
+  const { logout } = useAuth()
 
   const handleLogout = () => {
     setIsSidebarOpen(false)
-    // TODO: add real logout logic when authentication is implemented
+    logout()
     navigate('/')
   }
 

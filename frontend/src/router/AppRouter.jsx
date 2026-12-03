@@ -37,7 +37,14 @@ function AppRouter() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 
-      <Route path="/citizen" element={<CitizenLayout />}>
+      <Route
+        path="/citizen"
+        element={
+          <ProtectedRoute allowedRoles={['CITIZEN']}>
+            <CitizenLayout />
+          </ProtectedRoute>
+        }
+      >
         <Route index element={<CitizenDashboard />} />
         <Route path="report" element={<ReportGarbagePage />} />
         <Route path="complaints" element={<MyComplaintsPage />} />
@@ -46,7 +53,14 @@ function AppRouter() {
         <Route path="feedback" element={<FeedbackPage />} />
       </Route>
 
-      <Route path="/staff" element={<StaffLayout />}>
+      <Route
+        path="/staff"
+        element={
+          <ProtectedRoute allowedRoles={['STAFF']}>
+            <StaffLayout />
+          </ProtectedRoute>
+        }
+      >
         <Route index element={<StaffDashboard />} />
         <Route path="tasks" element={<MyTasksPage />} />
         <Route path="history" element={<TaskHistoryPage />} />

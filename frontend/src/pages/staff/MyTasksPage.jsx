@@ -70,8 +70,8 @@ function MyTasksPage() {
   }
 
   // Handle: Pending -> In Progress
-  const handleStartTask = (taskId) => {
-    const result = updateTaskStatus(taskId, 'In Progress')
+  const handleStartTask = async (taskId) => {
+    const result = await updateTaskStatus(taskId, 'In Progress')
     if (result.success) {
       showToast(`Task ${taskId} is now In Progress. Proceed to the collection site.`, 'info')
     } else {
@@ -80,8 +80,8 @@ function MyTasksPage() {
   }
 
   // Handle: In Progress -> Completed
-  const handleConfirmCompletion = ({ taskId, remarks, proofPhoto, proofPhotoName, completedAt }) => {
-    const result = updateTaskStatus(taskId, 'Completed', {
+  const handleConfirmCompletion = async ({ taskId, remarks, proofPhoto, proofPhotoName, completedAt }) => {
+    const result = await updateTaskStatus(taskId, 'Completed', {
       remarks,
       proofPhoto,
       proofPhotoName,

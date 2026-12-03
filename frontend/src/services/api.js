@@ -212,6 +212,21 @@ export const taskAPI = {
       method: 'PATCH',
       body: JSON.stringify({ scheduleId }),
     }),
+
+
+  // Fetch tasks assigned to the logged-in staff member
+  getMyTasks: () =>
+    apiRequest('/tasks/my', {
+      method: 'GET',
+    }),
+
+  // Update the progress of a staff task
+  updateProgress: (taskId, payload) =>
+    apiRequest(`/tasks/${taskId}/progress`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
 }
 
 // ================================

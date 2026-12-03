@@ -77,9 +77,11 @@ function StaffManagement() {
     }, 5000)
   }
 
-  const fetchStaff = useCallback(async () => {
+  const fetchStaff = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true)
+      if (!silent) {
+        setLoading(true)
+      }
       setError('')
 
       const response = await adminAPI.getAllStaff()
@@ -89,9 +91,15 @@ function StaffManagement() {
 
       setStaffList(response.staff || [])
     } catch (err) {
-      setError(err.message || 'Failed to load staff members.')
+      if (!silent) {
+        setError(err.message || 'Failed to load staff members.')
+      } else {
+        showFeedback('error', err.message || 'Failed to refresh staff list.')
+      }
     } finally {
-      setLoading(false)
+      if (!silent) {
+        setLoading(false)
+      }
     }
   }, [])
 
@@ -208,10 +216,10 @@ function StaffManagement() {
         throw new Error(response.message || 'Unable to create staff account.')
       }
 
-      setStaffList((prev) => [response.staff, ...prev])
       setShowCreateModal(false)
       setFormValues(initialStaffForm)
       setFormErrors({})
+      await fetchStaff({ silent: true })
       showFeedback(
         'success',
         `Staff account created for ${response.staff.fullName} (${response.staff.staffId}).`
@@ -236,14 +244,10 @@ function StaffManagement() {
         throw new Error(response.message || 'Failed to update staff status.')
       }
 
-      setStaffList((prev) =>
-        prev.map((member) =>
-          member._id === response.staff._id ? response.staff : member
-        )
-      )
       if (selectedStaff?._id === response.staff._id) {
         setSelectedStaff(response.staff)
       }
+      await fetchStaff({ silent: true })
       showFeedback('success', response.message)
       setConfirmTarget(null)
     } catch (err) {
@@ -400,7 +404,7 @@ function StaffManagement() {
             <p className="text-sm font-medium text-red-600">{error}</p>
             <button
               type="button"
-              onClick={fetchStaff}
+              onClick={() => fetchStaff()}
               className="mt-4 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
             >
               Try Again

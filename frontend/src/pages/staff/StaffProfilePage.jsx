@@ -8,8 +8,8 @@ import {
   Clock,
   Eye,
   EyeOff,
-  Info,
   KeyRound,
+  LoaderCircle,
   Lock,
   Mail,
   Pencil,
@@ -20,31 +20,67 @@ import {
   X,
 } from 'lucide-react'
 import SelectField from '../../components/forms/SelectField'
-import { GENDER_OPTIONS, initialStaffProfile } from '../../data/staffProfileData'
+import { useAuth } from '../../context/AuthContext'
+import { GENDER_OPTIONS } from '../../data/staffProfileData'
+import { authAPI } from '../../services/api'
 import { validators } from '../../utils/validation'
 
-const STORAGE_KEY = 'ecoware_staff_profile_v1'
+const AVATAR_STORAGE_KEY = 'ecoware_staff_profile_v1'
 const MAX_AVATAR_SIZE_MB = 2
 
-const loadProfile = () => {
-  if (typeof window === 'undefined') return initialStaffProfile
+const loadStoredAvatar = () => {
+  if (typeof window === 'undefined') return ''
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(AVATAR_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
-      return { ...initialStaffProfile, ...parsed }
+      return typeof parsed?.avatar === 'string' ? parsed.avatar : ''
     }
   } catch (err) {
-    console.warn('Failed to parse staff profile from localStorage', err)
+    console.warn('Failed to parse staff avatar from localStorage', err)
   }
-  return initialStaffProfile
+  return ''
+}
+
+const saveStoredAvatar = (avatar) => {
+  try {
+    window.localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify({ avatar }))
+  } catch (err) {
+    console.warn('Failed to save avatar to localStorage', err)
+  }
+}
+
+const formatDate = (value) => {
+  if (!value) return 'Not provided'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Not provided'
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+const formatDateTime = (value) => {
+  if (!value) return 'Not provided'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Not provided'
+  return date.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function StaffProfilePage() {
-  const [profile, setProfile] = useState(loadProfile)
+  const { user, loading: authLoading, refreshUser } = useAuth()
+  const [avatar, setAvatar] = useState(loadStoredAvatar)
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState(null)
   const [formErrors, setFormErrors] = useState({})
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
 
   // Change Password state
   const [isChangingPassword, setIsChangingPassword] = useState(false)
@@ -59,17 +95,56 @@ function StaffProfilePage() {
     confirm: false,
   })
   const [passwordErrors, setPasswordErrors] = useState({})
+  const [isSavingPassword, setIsSavingPassword] = useState(false)
 
   // Feedback toast
   const [toast, setToast] = useState(null)
   const fileInputRef = useRef(null)
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type })
-    setTimeout(() => {
-      setToast(null)
-    }, 4500)
-  }
+  const fullNameId = useId()
+  const emailId = useId()
+  const phoneId = useId()
+  const streetId = useId()
+  const localityId = useId()
+  const cityId = useId()
+  const stateId = useId()
+  const pinCodeId = useId()
+
+  const currentPwId = useId()
+  const nextPwId = useId()
+  const confirmPwId = useId()
+
+  const profile = useMemo(() => {
+    const isActive = user?.isActive !== false
+    return {
+      staffId: user?.staffId || 'Not assigned',
+      fullName: user?.fullName || 'Staff Member',
+      designation: user?.designation || 'Not provided',
+      role: user?.role || 'STAFF',
+      ward: user?.ward || 'Not assigned',
+      isActive,
+      status: isActive ? 'Active' : 'Inactive',
+      avatar,
+      email: user?.email || 'Not provided',
+      phone: user?.phone || 'Not provided',
+      dob: 'Not provided',
+      gender: user?.gender || 'Not provided',
+      houseStreet: user?.houseStreet || '',
+      locality: user?.locality || '',
+      city: user?.city || '',
+      state: user?.state || '',
+      pinCode: user?.pinCode || '',
+      department: user?.department || 'Not provided',
+      joiningDate: 'Not provided',
+      employmentStatus: isActive ? 'Active' : 'Inactive',
+      shiftTimings: user?.shiftTimings || 'Not provided',
+      assignedVehicle: user?.assignedVehicle || 'Not provided',
+      depotBase: user?.depotBase || 'Not provided',
+      supervisor: user?.supervisor || 'Not provided',
+      accountCreated: formatDate(user?.createdAt),
+      lastLogin: formatDateTime(user?.lastLogin),
+    }
+  }, [user, avatar])
 
   // Derived initials
   const initials = useMemo(() => {
@@ -83,7 +158,34 @@ function StaffProfilePage() {
       .toUpperCase()
   }, [profile.fullName])
 
-  // Profile Photo Upload & Remove
+  const formattedAddress = useMemo(() => {
+    const parts = [
+      profile.houseStreet,
+      profile.locality,
+      profile.city,
+      profile.state,
+    ].filter(Boolean)
+
+    if (parts.length === 0 && !profile.pinCode) {
+      return 'Not provided'
+    }
+
+    const base = parts.join(', ')
+    return profile.pinCode
+      ? base
+        ? `${base} – ${profile.pinCode}`
+        : profile.pinCode
+      : base
+  }, [profile.houseStreet, profile.locality, profile.city, profile.state, profile.pinCode])
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type })
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev))
+    }, 4500)
+  }
+
+  // Profile Photo Upload & Remove (persisted locally since backend photo upload is unsupported)
   const handlePhotoUpload = (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -102,13 +204,8 @@ function StaffProfilePage() {
     const reader = new FileReader()
     reader.onload = () => {
       const base64Data = reader.result
-      const updated = { ...profile, avatar: base64Data }
-      setProfile(updated)
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-      } catch (err) {
-        console.warn('Failed to save avatar to localStorage', err)
-      }
+      setAvatar(base64Data)
+      saveStoredAvatar(base64Data)
       showToast('Profile photo updated successfully!')
     }
     reader.onerror = () => {
@@ -118,29 +215,23 @@ function StaffProfilePage() {
   }
 
   const handleRemovePhoto = () => {
-    const updated = { ...profile, avatar: '' }
-    setProfile(updated)
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-    } catch (err) {
-      console.warn('Failed to remove avatar from localStorage', err)
-    }
+    setAvatar('')
+    saveStoredAvatar('')
     showToast('Profile photo removed. Initial avatar restored.')
   }
 
-  // Edit Mode
+  // Edit Mode — only backend-supported editable fields
   const startEditing = () => {
     setFormErrors({})
     setDraft({
-      fullName: profile.fullName,
-      email: profile.email,
-      phone: profile.phone,
-      dob: profile.dob,
-      gender: profile.gender,
-      houseStreet: profile.houseStreet,
-      city: profile.city,
-      state: profile.state,
-      pinCode: profile.pinCode,
+      fullName: user?.fullName || '',
+      phone: user?.phone || '',
+      gender: user?.gender || '',
+      houseStreet: user?.houseStreet || '',
+      locality: user?.locality || '',
+      city: user?.city || '',
+      state: user?.state || '',
+      pinCode: user?.pinCode || '',
     })
     setIsEditing(true)
   }
@@ -161,40 +252,21 @@ function StaffProfilePage() {
   const validateDraft = () => {
     const errors = {}
 
-    // Name
     const nameErr = validators.name(draft.fullName || '')
     if (nameErr) errors.fullName = nameErr
 
-    // Email
-    const emailErr = validators.email(draft.email || '')
-    if (emailErr) errors.email = emailErr
-
-    // Phone
     const phoneErr = validators.phone(draft.phone || '')
     if (phoneErr) errors.phone = phoneErr
 
-    // DOB
-    if (!draft.dob) {
-      errors.dob = 'Date of birth is required'
+    if (draft.pinCode?.trim()) {
+      const pinErr = validators.pinCode(draft.pinCode)
+      if (pinErr) errors.pinCode = pinErr
     }
-
-    // Address
-    if (!draft.houseStreet?.trim()) {
-      errors.houseStreet = 'House / street address is required'
-    }
-    if (!draft.city?.trim()) {
-      errors.city = 'City is required'
-    }
-    if (!draft.state?.trim()) {
-      errors.state = 'State is required'
-    }
-    const pinErr = validators.pinCode(draft.pinCode || '')
-    if (pinErr) errors.pinCode = pinErr
 
     return errors
   }
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     const errors = validateDraft()
     setFormErrors(errors)
 
@@ -203,32 +275,41 @@ function StaffProfilePage() {
       return
     }
 
-    const todayDate = new Date().toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    })
-
-    const updated = {
-      ...profile,
-      ...draft,
-      lastUpdated: todayDate,
-    }
-
-    setProfile(updated)
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-    } catch (err) {
-      console.warn('Failed to save profile to localStorage', err)
-    }
+      setIsSavingProfile(true)
 
-    setIsEditing(false)
-    setDraft(null)
-    showToast('Personal information updated and saved successfully!')
+      const payload = {
+        fullName: draft.fullName.trim(),
+        phone: draft.phone.trim(),
+        houseStreet: draft.houseStreet.trim(),
+        locality: draft.locality.trim(),
+        city: draft.city.trim(),
+        state: draft.state.trim(),
+        pinCode: draft.pinCode.trim(),
+      }
+
+      if (draft.gender) {
+        payload.gender = draft.gender
+      }
+
+      const response = await authAPI.updateProfile(payload)
+      if (!response?.success) {
+        throw new Error(response?.message || 'Failed to update profile.')
+      }
+
+      await refreshUser()
+      setIsEditing(false)
+      setDraft(null)
+      showToast('Personal information updated and saved successfully!')
+    } catch (err) {
+      showToast(err.message || 'Could not update personal information.', 'error')
+    } finally {
+      setIsSavingProfile(false)
+    }
   }
 
   // Password Handling
-  const handlePasswordChange = (e) => {
+  const handlePasswordChange = async (e) => {
     e.preventDefault()
     const errors = {}
 
@@ -256,24 +337,54 @@ function StaffProfilePage() {
       return
     }
 
-    // Success prototype simulation
-    setPasswordDraft({ current: '', next: '', confirm: '' })
-    setIsChangingPassword(false)
-    showToast('Prototype Demo: Password verified and updated for this session.')
+    try {
+      setIsSavingPassword(true)
+
+      const response = await authAPI.changePassword({
+        currentPassword: passwordDraft.current,
+        newPassword: passwordDraft.next,
+      })
+
+      if (!response?.success) {
+        throw new Error(response?.message || 'Failed to update password.')
+      }
+
+      setPasswordDraft({ current: '', next: '', confirm: '' })
+      setPasswordErrors({})
+      setIsChangingPassword(false)
+      showToast(response.message || 'Password updated successfully!')
+    } catch (err) {
+      showToast(err.message || 'Could not change password.', 'error')
+    } finally {
+      setIsSavingPassword(false)
+    }
   }
 
-  const fullNameId = useId()
-  const emailId = useId()
-  const phoneId = useId()
-  const dobId = useId()
-  const streetId = useId()
-  const cityId = useId()
-  const stateId = useId()
-  const pinCodeId = useId()
+  if (authLoading) {
+    return (
+      <div className="flex min-h-80 flex-col items-center justify-center gap-3 p-8">
+        <LoaderCircle className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-gray-500">Loading your staff profile...</p>
+      </div>
+    )
+  }
 
-  const currentPwId = useId()
-  const nextPwId = useId()
-  const confirmPwId = useId()
+  if (!user) {
+    return (
+      <div className="m-6 rounded-2xl border border-red-200 bg-white p-8 text-center shadow-sm">
+        <p className="text-sm font-medium text-red-600">
+          Unable to load your staff profile. Please try refreshing your session.
+        </p>
+        <button
+          type="button"
+          onClick={() => refreshUser().catch(() => {})}
+          className="mt-4 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark"
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6 p-4 sm:space-y-8 sm:p-6 lg:p-8">
@@ -339,8 +450,18 @@ function StaffProfilePage() {
             {/* Profile Info */}
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-3 py-0.5 text-xs font-bold text-primary-dark">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-bold ${
+                    profile.isActive
+                      ? 'bg-primary-light text-primary-dark'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      profile.isActive ? 'bg-primary animate-pulse' : 'bg-red-500'
+                    }`}
+                  />
                   {profile.status}
                 </span>
                 <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
@@ -399,19 +520,25 @@ function StaffProfilePage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isSavingProfile}
                   onClick={cancelEditing}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-600 transition-colors hover:bg-gray-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-60"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                   Cancel
                 </button>
                 <button
                   type="button"
+                  disabled={isSavingProfile}
                   onClick={saveProfile}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-dark"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-dark disabled:opacity-60"
                 >
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  Save Changes
+                  {isSavingProfile ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {isSavingProfile ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             )}
@@ -482,23 +609,19 @@ function StaffProfilePage() {
                       htmlFor={emailId}
                       className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
                     >
-                      Email Address *
+                      Email Address (Read-only)
                     </label>
                     <input
                       id={emailId}
                       type="email"
-                      value={draft.email}
-                      onChange={(e) => handleDraftChange('email', e.target.value)}
-                      className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
-                        formErrors.email
-                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                          : 'border-gray-200 focus:border-primary focus:ring-primary/20'
-                      }`}
-                      placeholder="name@ecoware.gov.in"
+                      value={profile.email}
+                      readOnly
+                      disabled
+                      className="block w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm text-gray-500 shadow-sm outline-none"
                     />
-                    {formErrors.email && (
-                      <p className="mt-1 text-xs text-red-600">{formErrors.email}</p>
-                    )}
+                    <p className="mt-1 text-[11px] text-gray-400">
+                      Email is managed by the administrator and cannot be changed here.
+                    </p>
                   </div>
 
                   <div>
@@ -525,31 +648,6 @@ function StaffProfilePage() {
                     )}
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor={dobId}
-                      className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
-                    >
-                      Date of Birth *
-                    </label>
-                    <input
-                      id={dobId}
-                      type="date"
-                      value={draft.dob}
-                      onChange={(e) => handleDraftChange('dob', e.target.value)}
-                      className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
-                        formErrors.dob
-                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                          : 'border-gray-200 focus:border-primary focus:ring-primary/20'
-                      }`}
-                    />
-                    {formErrors.dob && (
-                      <p className="mt-1 text-xs text-red-600">{formErrors.dob}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
                   <SelectField
                     label="Gender"
                     name="gender"
@@ -558,81 +656,61 @@ function StaffProfilePage() {
                     options={GENDER_OPTIONS}
                     placeholder="Select gender"
                   />
-
-                  <div>
-                    <label
-                      htmlFor={pinCodeId}
-                      className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
-                    >
-                      PIN Code *
-                    </label>
-                    <input
-                      id={pinCodeId}
-                      type="text"
-                      maxLength={6}
-                      value={draft.pinCode}
-                      onChange={(e) => handleDraftChange('pinCode', e.target.value)}
-                      className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
-                        formErrors.pinCode
-                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                          : 'border-gray-200 focus:border-primary focus:ring-primary/20'
-                      }`}
-                      placeholder="6-digit PIN code"
-                    />
-                    {formErrors.pinCode && (
-                      <p className="mt-1 text-xs text-red-600">{formErrors.pinCode}</p>
-                    )}
-                  </div>
                 </div>
 
                 <div className="space-y-4 pt-2">
-                  <div>
-                    <label
-                      htmlFor={streetId}
-                      className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
-                    >
-                      House / Street Address *
-                    </label>
-                    <input
-                      id={streetId}
-                      type="text"
-                      value={draft.houseStreet}
-                      onChange={(e) => handleDraftChange('houseStreet', e.target.value)}
-                      className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
-                        formErrors.houseStreet
-                          ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                          : 'border-gray-200 focus:border-primary focus:ring-primary/20'
-                      }`}
-                      placeholder="House/Quarter number, street or area"
-                    />
-                    {formErrors.houseStreet && (
-                      <p className="mt-1 text-xs text-red-600">{formErrors.houseStreet}</p>
-                    )}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor={streetId}
+                        className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
+                      >
+                        House / Street Address
+                      </label>
+                      <input
+                        id={streetId}
+                        type="text"
+                        value={draft.houseStreet}
+                        onChange={(e) => handleDraftChange('houseStreet', e.target.value)}
+                        className="block w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        placeholder="House/Quarter number, street"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={localityId}
+                        className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
+                      >
+                        Locality
+                      </label>
+                      <input
+                        id={localityId}
+                        type="text"
+                        value={draft.locality}
+                        onChange={(e) => handleDraftChange('locality', e.target.value)}
+                        className="block w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        placeholder="Area or locality"
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-4 sm:grid-cols-3">
                     <div>
                       <label
                         htmlFor={cityId}
                         className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
                       >
-                        City *
+                        City
                       </label>
                       <input
                         id={cityId}
                         type="text"
                         value={draft.city}
                         onChange={(e) => handleDraftChange('city', e.target.value)}
-                        className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
-                          formErrors.city
-                            ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
-                            : 'border-gray-200 focus:border-primary focus:ring-primary/20'
-                        }`}
+                        className="block w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
                         placeholder="City"
                       />
-                      {formErrors.city && (
-                        <p className="mt-1 text-xs text-red-600">{formErrors.city}</p>
-                      )}
                     </div>
 
                     <div>
@@ -640,22 +718,40 @@ function StaffProfilePage() {
                         htmlFor={stateId}
                         className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
                       >
-                        State *
+                        State
                       </label>
                       <input
                         id={stateId}
                         type="text"
                         value={draft.state}
                         onChange={(e) => handleDraftChange('state', e.target.value)}
+                        className="block w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        placeholder="State"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={pinCodeId}
+                        className="mb-1.5 block text-xs font-semibold tracking-wide text-gray-700 uppercase"
+                      >
+                        PIN Code
+                      </label>
+                      <input
+                        id={pinCodeId}
+                        type="text"
+                        maxLength={6}
+                        value={draft.pinCode}
+                        onChange={(e) => handleDraftChange('pinCode', e.target.value)}
                         className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
-                          formErrors.state
+                          formErrors.pinCode
                             ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
                             : 'border-gray-200 focus:border-primary focus:ring-primary/20'
                         }`}
-                        placeholder="State"
+                        placeholder="6-digit PIN code"
                       />
-                      {formErrors.state && (
-                        <p className="mt-1 text-xs text-red-600">{formErrors.state}</p>
+                      {formErrors.pinCode && (
+                        <p className="mt-1 text-xs text-red-600">{formErrors.pinCode}</p>
                       )}
                     </div>
                   </div>
@@ -664,17 +760,22 @@ function StaffProfilePage() {
                 <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-gray-100">
                   <button
                     type="button"
+                    disabled={isSavingProfile}
                     onClick={cancelEditing}
-                    className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+                    className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-60"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
+                    disabled={isSavingProfile}
                     onClick={saveProfile}
-                    className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-primary-dark transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-primary-dark transition-colors disabled:opacity-60"
                   >
-                    Save Changes
+                    {isSavingProfile && (
+                      <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    )}
+                    {isSavingProfile ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </div>
@@ -720,22 +821,22 @@ function StaffProfilePage() {
                   <dt className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
                     PIN Code
                   </dt>
-                  <dd className="mt-1 text-sm font-medium text-gray-800">{profile.pinCode}</dd>
+                  <dd className="mt-1 text-sm font-medium text-gray-800">
+                    {profile.pinCode || 'Not provided'}
+                  </dd>
                 </div>
 
                 <div className="sm:col-span-2 rounded-xl bg-gray-50/70 p-3.5 border border-gray-100">
                   <dt className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
                     Residential Address
                   </dt>
-                  <dd className="mt-1 text-sm text-gray-800">
-                    {profile.houseStreet}, {profile.city}, {profile.state} – {profile.pinCode}
-                  </dd>
+                  <dd className="mt-1 text-sm text-gray-800">{formattedAddress}</dd>
                 </div>
               </dl>
             )}
           </section>
 
-          {/* 6. Change Password (Frontend Prototype) */}
+          {/* 6. Change Password */}
           <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm sm:p-7">
             <div className="flex items-center justify-between border-b border-gray-100 pb-4">
               <div className="flex items-center gap-2">
@@ -761,12 +862,13 @@ function StaffProfilePage() {
               ) : (
                 <button
                   type="button"
+                  disabled={isSavingPassword}
                   onClick={() => {
                     setIsChangingPassword(false)
                     setPasswordDraft({ current: '', next: '', confirm: '' })
                     setPasswordErrors({})
                   }}
-                  className="text-xs font-semibold text-gray-500 hover:text-gray-800"
+                  className="text-xs font-semibold text-gray-500 hover:text-gray-800 disabled:opacity-60"
                 >
                   Cancel
                 </button>
@@ -775,13 +877,6 @@ function StaffProfilePage() {
 
             {isChangingPassword ? (
               <form onSubmit={handlePasswordChange} className="mt-5 space-y-4">
-                <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3.5 text-xs text-blue-800 flex items-start gap-2">
-                  <Info className="h-4 w-4 shrink-0 text-blue-600 mt-0.5" aria-hidden="true" />
-                  <span>
-                    <strong>Prototype Notice:</strong> Password updates are simulated for frontend testing and are not transmitted to a live authentication server.
-                  </span>
-                </div>
-
                 <div className="grid gap-4 sm:grid-cols-3">
                   {/* Current Password */}
                   <div>
@@ -796,9 +891,12 @@ function StaffProfilePage() {
                         id={currentPwId}
                         type={showPassword.current ? 'text' : 'password'}
                         value={passwordDraft.current}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setPasswordDraft((prev) => ({ ...prev, current: e.target.value }))
-                        }
+                          if (passwordErrors.current) {
+                            setPasswordErrors((prev) => ({ ...prev, current: '' }))
+                          }
+                        }}
                         className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
                           passwordErrors.current
                             ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
@@ -839,9 +937,12 @@ function StaffProfilePage() {
                         id={nextPwId}
                         type={showPassword.next ? 'text' : 'password'}
                         value={passwordDraft.next}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setPasswordDraft((prev) => ({ ...prev, next: e.target.value }))
-                        }
+                          if (passwordErrors.next) {
+                            setPasswordErrors((prev) => ({ ...prev, next: '' }))
+                          }
+                        }}
                         className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
                           passwordErrors.next
                             ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
@@ -876,9 +977,12 @@ function StaffProfilePage() {
                         id={confirmPwId}
                         type={showPassword.confirm ? 'text' : 'password'}
                         value={passwordDraft.confirm}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setPasswordDraft((prev) => ({ ...prev, confirm: e.target.value }))
-                        }
+                          if (passwordErrors.confirm) {
+                            setPasswordErrors((prev) => ({ ...prev, confirm: '' }))
+                          }
+                        }}
                         className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 pr-10 text-sm text-gray-800 shadow-sm outline-none transition-colors focus:ring-2 ${
                           passwordErrors.confirm
                             ? 'border-red-400 focus:border-red-500 focus:ring-red-100'
@@ -910,20 +1014,25 @@ function StaffProfilePage() {
                 <div className="flex items-center justify-end gap-2.5 pt-3">
                   <button
                     type="button"
+                    disabled={isSavingPassword}
                     onClick={() => {
                       setIsChangingPassword(false)
                       setPasswordDraft({ current: '', next: '', confirm: '' })
                       setPasswordErrors({})
                     }}
-                    className="rounded-lg border border-gray-200 px-3.5 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+                    className="rounded-lg border border-gray-200 px-3.5 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-60"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-primary-dark transition-colors"
+                    disabled={isSavingPassword}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-primary-dark transition-colors disabled:opacity-60"
                   >
-                    Update Password
+                    {isSavingPassword && (
+                      <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    {isSavingPassword ? 'Updating...' : 'Update Password'}
                   </button>
                 </div>
               </form>
@@ -936,7 +1045,7 @@ function StaffProfilePage() {
                   <div>
                     <p className="text-sm font-bold text-gray-900">Password is secure</p>
                     <p className="text-xs text-gray-500">
-                      Last updated 60 days ago · Municipal password policy active
+                      Municipal password policy active (min. 8 characters with letters and numbers)
                     </p>
                   </div>
                 </div>
@@ -974,55 +1083,63 @@ function StaffProfilePage() {
             </div>
 
             <dl className="mt-4 space-y-3 divide-y divide-gray-100 text-xs">
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Employee ID</dt>
                 <dd className="font-bold text-primary-ink">{profile.staffId}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Designation</dt>
-                <dd className="font-semibold text-gray-900">{profile.designation}</dd>
+                <dd className="font-semibold text-gray-900 text-right">{profile.designation}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Department</dt>
                 <dd className="font-semibold text-gray-900 text-right">{profile.department}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Assigned Ward</dt>
                 <dd className="font-bold text-primary-dark">{profile.ward}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Joining Date</dt>
                 <dd className="font-semibold text-gray-800">{profile.joiningDate}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Employment Status</dt>
-                <dd className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <dd
+                  className={`inline-flex items-center gap-1 font-semibold ${
+                    profile.isActive ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      profile.isActive ? 'bg-emerald-500' : 'bg-red-500'
+                    }`}
+                  />
                   {profile.employmentStatus}
                 </dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Shift Timings</dt>
                 <dd className="font-semibold text-gray-800 text-right">{profile.shiftTimings}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Assigned Vehicle</dt>
                 <dd className="font-semibold text-gray-800 text-right">{profile.assignedVehicle}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Depot Base</dt>
                 <dd className="font-semibold text-gray-800 text-right">{profile.depotBase}</dd>
               </div>
 
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-between gap-2">
                 <dt className="font-medium text-gray-500">Field Supervisor</dt>
                 <dd className="font-semibold text-gray-800 text-right">{profile.supervisor}</dd>
               </div>
@@ -1042,26 +1159,35 @@ function StaffProfilePage() {
             </div>
 
             <dl className="mt-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <dt className="text-gray-500">Account Created</dt>
                 <dd className="font-semibold text-gray-800">{profile.accountCreated}</dd>
               </div>
 
-              <div className="flex items-center justify-between">
-                <dt className="text-gray-500">Last Profile Update</dt>
-                <dd className="font-semibold text-primary">{profile.lastUpdated}</dd>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-gray-500">Last Login</dt>
+                <dd className="font-semibold text-primary text-right">{profile.lastLogin}</dd>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <dt className="text-gray-500">Role Authority</dt>
-                <dd className="font-semibold text-gray-800">Field Staff L2</dd>
+                <dd className="font-semibold text-gray-800">{profile.role}</dd>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <dt className="text-gray-500">Portal Access</dt>
-                <dd className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                  Staff Portal Active
+                <dd
+                  className={`inline-flex items-center gap-1 font-semibold ${
+                    profile.isActive ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`h-3.5 w-3.5 ${
+                      profile.isActive ? 'text-primary' : 'text-red-500'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {profile.isActive ? 'Staff Portal Active' : 'Portal Inactive'}
                 </dd>
               </div>
             </dl>

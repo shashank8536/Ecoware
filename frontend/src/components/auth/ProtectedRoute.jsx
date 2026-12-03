@@ -1,6 +1,7 @@
 import { LoaderCircle } from 'lucide-react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { getToken } from '../../services/api'
 
 function getRoleRedirectPath(role) {
   switch (role?.toUpperCase()) {
@@ -31,7 +32,9 @@ function ProtectedRoute({ allowedRoles = [], children }) {
     )
   }
 
-  if (!isAuthenticated || !user) {
+  const hasToken = Boolean(getToken()?.trim())
+
+  if (!hasToken || !isAuthenticated || !user || !user.role || user.isActive === false) {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 

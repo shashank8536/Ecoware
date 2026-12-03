@@ -26,16 +26,25 @@ export function AuthProvider({ children }) {
     const restoreSession = async () => {
       const token = getToken()
 
-      if (!token) {
-        if (isMounted) setLoading(false)
+      if (!token || !token.trim()) {
+        removeToken()
+        if (isMounted) {
+          setUser(null)
+          setLoading(false)
+        }
         return
       }
 
       try {
         const response = await authAPI.getMe()
+        const fetchedUser = response?.user
+
+        if (!fetchedUser || !fetchedUser.role || fetchedUser.isActive === false) {
+          throw new Error('Invalid or inactive user session.')
+        }
 
         if (isMounted) {
-          setUser(response.user)
+          setUser(fetchedUser)
         }
       } catch (error) {
         console.error('Session restoration failed:', error.message)
@@ -61,11 +70,27 @@ export function AuthProvider({ children }) {
       }
     }
 
+    const handleStorageChange = (event) => {
+      if (event.key === null || event.key === 'ecoware_token') {
+        const nextToken = getToken()
+        if (!nextToken || !nextToken.trim()) {
+          if (isMounted) {
+            setUser(null)
+            setLoading(false)
+          }
+        } else {
+          restoreSession()
+        }
+      }
+    }
+
     window.addEventListener('ecoware:unauthorized', handleUnauthorized)
+    window.addEventListener('storage', handleStorageChange)
 
     return () => {
       isMounted = false
       window.removeEventListener('ecoware:unauthorized', handleUnauthorized)
+      window.removeEventListener('storage', handleStorageChange)
     }
   }, [])
 
@@ -107,12 +132,11 @@ export function AuthProvider({ children }) {
   const value = {
     user,
     loading,
-    isAuthenticated: Boolean(user),
+    isAuthenticated: Boolean(user && getToken()?.trim()),
     login,
     register,
     logout,
     refreshUser,
-    setUser,
   }
 
   return (
